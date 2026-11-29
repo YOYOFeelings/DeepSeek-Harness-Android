@@ -18,6 +18,7 @@ main:
           image: alpine:3.20
           script: |
             set -e
+            apk add --no-cache git sed
             MSG="$(git log -1 --pretty=%B)"
             if printf '%s' "$MSG" | grep -q '^\[sync-bot\]'; then
               echo "同步机器人提交，跳过反向同步以避免循环。"
@@ -37,7 +38,6 @@ main:
               printenv | grep -ioE '^[A-Za-z_][A-Za-z0-9_]*TOKEN[A-Za-z0-9_]*' | sort -u || true
               exit 0
             fi
-            apk add --no-cache git sed
             git config --global user.name "YOYOFeelings"
             git config --global user.email "sync-bot@cnb.local"
             # README 转成 GitHub 版（只改本仓库链接，第三方外链不动）
@@ -61,6 +61,7 @@ main:
           image: alpine:3.20
           script: |
             set -e
+            apk add --no-cache git sed
             MSG="$(git log -1 --pretty=%B)"
             if printf '%s' "$MSG" | grep -q '^\[sync-bot\]'; then
               echo "同步机器人提交，跳过反向同步以避免循环。"
@@ -79,7 +80,6 @@ main:
               printenv | grep -ioE '^[A-Za-z_][A-Za-z0-9_]*TOKEN[A-Za-z0-9_]*' | sort -u || true
               exit 0
             fi
-            apk add --no-cache git sed
             git config --global user.name "YOYOFeelings"
             git config --global user.email "sync-bot@cnb.local"
             sed -i \
