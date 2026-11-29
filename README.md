@@ -139,8 +139,8 @@ dsh-mobile-apk-yoyo/
 
 ```bash
 # 1. 克隆项目
-git clone https://github.com/YOYOFeelings/dsh-mobile-apk-yoyo.git
-cd dsh-mobile-apk-yoyo
+git clone https://cnb.cool/YOYOFeelings/DeepSeek-Harness-Android.git
+cd DeepSeek-Harness-Android
 
 # 2. 准备运行时快照（必须）
 #    方式 A：从 GitHub Releases 下载 snapshot-x86_64.tar.xz
@@ -154,6 +154,10 @@ cp snapshot.tar.xz engine/src/main/assets/rootfs/snapshot.tar.xz
 # 4. 构建 Release 版本
 ./gradlew assembleRelease
 ```
+
+### 下载已编译 APK
+
+不想自己编译，可直接从 [CNB Releases](https://cnb.cool/YOYOFeelings/DeepSeek-Harness-Android/-/releases) 下载各版本 APK（含 `deepseek-harness-*-release.apk`）与运行时快照。
 
 ### 构建产物
 
@@ -349,7 +353,7 @@ cp snapshot.tar.xz engine/src/main/assets/rootfs/snapshot.tar.xz
 - **原作者**：[kelai141](https://github.com/kelai141)
   - 原仓库：[kelai141/dsh-mobile-apk](https://github.com/kelai141/dsh-mobile-apk)
 - **二改作者**：[YOYOFeelings](https://github.com/YOYOFeelings)（孤独的）
-  - 本仓库：[YOYOFeelings/dsh-mobile-apk-yoyo](https://github.com/YOYOFeelings/dsh-mobile-apk-yoyo)
+  - 本仓库：[YOYOFeelings/DeepSeek-Harness-Android](https://cnb.cool/YOYOFeelings/DeepSeek-Harness-Android)
 
 ### 重构内容
 
