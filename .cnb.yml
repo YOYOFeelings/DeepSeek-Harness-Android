@@ -1,0 +1,94 @@
+# CNB 流水线：把代码同步到 GitHub 镜像仓库（与 GitHub Actions 的 GitHub->CNB 组成双向同步）
+#   - 防循环：commit message 以 [sync-bot] 开头的提交跳过，避免两边反复互推。
+#   - README 在推送到 GitHub 前转换成 GitHub 版下载链接；第三方外链不动。
+#   - GitHub token 来自密钥仓库 YOYOFeelings/key 的 github.yml（兼容顶层 GITHUB_TOKEN 或 env 包裹写法）。
+#
+# main:
+#   push:          代码 push 自动触发
+#   api_trigger:   API / 手动触发
+
+main:
+  push:
+    - git:
+        submodules: false
+      imports:
+        - https://cnb.cool/YOYOFeelings/key/-/blob/main/github.yml
+      stages:
+        - name: 同步到 GitHub（README 转为 GitHub 版链接）
+          image: alpine:3.20
+          script: |
+            set -e
+            MSG="$(git log -1 --pretty=%B)"
+            if printf '%s' "$MSG" | grep -q '^\[sync-bot\]'; then
+              echo "同步机器人提交，跳过反向同步以避免循环。"
+              exit 0
+            fi
+            # 兼容密钥仓库两种写法：顶层 GITHUB_TOKEN 或 env 包裹（CNB 平铺为 env_GITHUB_TOKEN）
+            TOKEN=""
+            for name in GITHUB_TOKEN env_GITHUB_TOKEN; do
+              v=$(printenv "$name" 2>/dev/null || true)
+              if [ -n "$v" ]; then
+                echo "检测到令牌变量 $name (长度 ${#v})"
+                TOKEN="$v"; break
+              fi
+            done
+            if [ -z "$TOKEN" ]; then
+              echo "未检测到 GitHub 令牌，跳过同步。含 TOKEN 的变量名："
+              printenv | grep -ioE '^[A-Za-z_][A-Za-z0-9_]*TOKEN[A-Za-z0-9_]*' | sort -u || true
+              exit 0
+            fi
+            apk add --no-cache git sed
+            git config --global user.name "YOYOFeelings"
+            git config --global user.email "sync-bot@cnb.local"
+            # README 转成 GitHub 版（只改本仓库链接，第三方外链不动）
+            sed -i \
+              -e 's#https://cnb\.cool/YOYOFeelings/DeepSeek-Harness-Android/-/releases#https://github.com/YOYOFeelings/DeepSeek-Harness-Android/releases#g' \
+              -e 's#\[CNB Releases\]#[GitHub Releases]#g' \
+              -e 's#https://cnb\.cool/YOYOFeelings/DeepSeek-Harness-Android\.git#https://github.com/YOYOFeelings/DeepSeek-Harness-Android.git#g' \
+              README.md
+            if ! git diff --quiet -- README.md; then
+              git add README.md
+              git commit -m "[sync-bot] 适配 GitHub 版 README 下载链接"
+            fi
+            git push "https://x-access-token:${TOKEN}@github.com/YOYOFeelings/DeepSeek-Harness-Android.git" HEAD:main --force
+  api_trigger:
+    - git:
+        submodules: false
+      imports:
+        - https://cnb.cool/YOYOFeelings/key/-/blob/main/github.yml
+      stages:
+        - name: 同步到 GitHub（README 转为 GitHub 版链接）
+          image: alpine:3.20
+          script: |
+            set -e
+            MSG="$(git log -1 --pretty=%B)"
+            if printf '%s' "$MSG" | grep -q '^\[sync-bot\]'; then
+              echo "同步机器人提交，跳过反向同步以避免循环。"
+              exit 0
+            fi
+            TOKEN=""
+            for name in GITHUB_TOKEN env_GITHUB_TOKEN; do
+              v=$(printenv "$name" 2>/dev/null || true)
+              if [ -n "$v" ]; then
+                echo "检测到令牌变量 $name (长度 ${#v})"
+                TOKEN="$v"; break
+              fi
+            done
+            if [ -z "$TOKEN" ]; then
+              echo "未检测到 GitHub 令牌，跳过同步。含 TOKEN 的变量名："
+              printenv | grep -ioE '^[A-Za-z_][A-Za-z0-9_]*TOKEN[A-Za-z0-9_]*' | sort -u || true
+              exit 0
+            fi
+            apk add --no-cache git sed
+            git config --global user.name "YOYOFeelings"
+            git config --global user.email "sync-bot@cnb.local"
+            sed -i \
+              -e 's#https://cnb\.cool/YOYOFeelings/DeepSeek-Harness-Android/-/releases#https://github.com/YOYOFeelings/DeepSeek-Harness-Android/releases#g' \
+              -e 's#\[CNB Releases\]#[GitHub Releases]#g' \
+              -e 's#https://cnb\.cool/YOYOFeelings/DeepSeek-Harness-Android\.git#https://github.com/YOYOFeelings/DeepSeek-Harness-Android.git#g' \
+              README.md
+            if ! git diff --quiet -- README.md; then
+              git add README.md
+              git commit -m "[sync-bot] 适配 GitHub 版 README 下载链接"
+            fi
+            git push "https://x-access-token:${TOKEN}@github.com/YOYOFeelings/DeepSeek-Harness-Android.git" HEAD:main --force

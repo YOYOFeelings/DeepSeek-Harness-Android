@@ -1,0 +1,63 @@
+# GitHub -> CNB 单向同步（CNB -> GitHub 由 CNB 流水线负责）
+# 防循环：commit message 以 [sync-bot] 开头的提交不再触发反向同步。
+# README 在推送到 CNB 前转换成 CNB 版下载链接；第三方外链保持不动。
+name: Sync to CNB
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Skip sync-bot commits
+        id: guard
+        run: |
+          MSG="$(git log -1 --pretty=%B)"
+          echo "latest commit: ${MSG%%$'\n'*}"
+          if printf '%s' "$MSG" | grep -q '^\[sync-bot\]'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "同步机器人提交，跳过反向同步以避免循环。"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Sync to CNB
+        if: steps.guard.outputs.skip == 'false'
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+        run: |
+          set -e
+          if [ -z "${CNB_TOKEN}" ]; then
+            echo "CNB_TOKEN 未配置，跳过。"
+            exit 0
+          fi
+          git config --global user.name "YOYOFeelings"
+          git config --global user.email "sync-bot@cnb.local"
+
+          # README 转成 CNB 版（只改本仓库链接，第三方外链不动）
+          sed -i \
+            -e 's#https://github\.com/YOYOFeelings/DeepSeek-Harness-Android/-/releases#https://cnb.cool/YOYOFeelings/DeepSeek-Harness-Android/-/releases#g' \
+            -e 's#https://github\.com/YOYOFeelings/DeepSeek-Harness-Android/releases#https://cnb.cool/YOYOFeelings/DeepSeek-Harness-Android/-/releases#g' \
+            -e 's#\ [GitHub Releases]#\ [CNB Releases]#g' \
+            -e 's#https://github\.com/YOYOFeelings/DeepSeek-Harness-Android\.git#https://cnb.cool/YOYOFeelings/DeepSeek-Harness-Android.git#g' \
+            README.md
+          # GitHub 原版 clone 目录名归一为当前仓库名
+          sed -i -e 's#^cd dsh-mobile-apk-yoyo$#cd DeepSeek-Harness-Android#' README.md
+
+          if ! git diff --quiet -- README.md; then
+            git add README.md
+            git commit -m "[sync-bot] 适配 CNB 版 README 下载链接"
+          fi
+
+          git push "https://cnb:${CNB_TOKEN}@cnb.cool/YOYOFeelings/DeepSeek-Harness-Android.git" HEAD:main --force
