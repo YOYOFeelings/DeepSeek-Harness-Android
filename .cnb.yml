@@ -1,5 +1,5 @@
-# CNB 流水线：把代码同步到 GitHub 镜像仓库（与 GitHub Actions 的 GitHub->CNB 组成双向同步）
-#   - 防循环：commit message 以 [sync-bot] 开头的提交跳过，避免两边反复互推。
+# CNB 流水线：把代码单向同步到 GitHub 镜像仓库（CNB 为唯一维护源）
+#   - 防循环：commit message 以 [sync-bot] 开头的提交跳过（预留，避免将来两边互推时循环）。
 #   - README 在推送到 GitHub 前转换成 GitHub 版下载链接；第三方外链不动。
 #   - GitHub token 来自密钥仓库 YOYOFeelings/key 的 github.yml（兼容顶层 GITHUB_TOKEN 或 env 包裹写法）。
 #
