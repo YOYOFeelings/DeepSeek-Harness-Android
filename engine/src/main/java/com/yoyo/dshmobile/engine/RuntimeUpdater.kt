@@ -150,57 +150,58 @@ object RuntimeUpdater {
     context: Context,
     manifest: Manifest,
     onPhase: (phase: String, percent: Int?) -> Unit = { _, _ -> },
-  ) {
-    withContext(Dispatchers.IO) {
-      val fsRoot = EngineRootfs.rootfsDir(context)
-      val newDir = File(context.filesDir, "rootfs-new")
-      val oldDir = File(context.filesDir, "rootfs-old")
-      val archive = File(context.cacheDir, DOWNLOAD_NAME)
-      val ok = runCatching {
-        // 下载的更新包必须存在且 SHA-256 与之 manifest 一致，否则放弃
-        onPhase("校验完整性", null)
-        if (!archive.exists()) error("update archive missing")
-        if (sha256(archive) != manifest.sha256) error("update sha mismatch")
+  ): Result<Unit> = withContext(Dispatchers.IO) {
+    val fsRoot = EngineRootfs.rootfsDir(context)
+    val newDir = File(context.filesDir, "rootfs-new")
+    val oldDir = File(context.filesDir, "rootfs-old")
+    val archive = File(context.cacheDir, DOWNLOAD_NAME)
+    runCatching {
+      // 下载的更新包必须存在且 SHA-256 与之 manifest 一致，否则放弃
+      onPhase("校验完整性", null)
+      if (!archive.exists()) error("update archive missing")
+      if (sha256(archive) != manifest.sha256) error("update sha mismatch")
 
-        // 阶段解压到 rootfs-new（拒绝 .. / 符号链接逃逸）
-        if (newDir.exists()) newDir.deleteRecursively()
-        extractTarXz(archive, newDir) { pct -> onPhase("正在解压", pct) }
-        File(newDir, DONE_MARKER).writeText(manifest.version)
+      // 阶段解压到 rootfs-new（拒绝 .. / 符号链接逃逸）
+      if (newDir.exists()) newDir.deleteRecursively()
+      extractTarXz(archive, newDir) { pct -> onPhase("正在解压", pct) }
+      File(newDir, DONE_MARKER).writeText(manifest.version)
 
-        onPhase("停引擎", null)
-        EngineService.stop(context)
-        // 等待旧引擎释放句柄/端口
-        try {
-          Thread.sleep(600)
-        } catch (_: InterruptedException) {
-        }
+      onPhase("停引擎", null)
+      EngineService.stop(context)
+      // 等待旧引擎释放句柄/端口
+      try {
+        Thread.sleep(600)
+      } catch (_: InterruptedException) {
+      }
 
-        onPhase("切换内核", null)
-        var preserved = false
+      onPhase("切换内核", null)
+      // 每次 apply 先清掉上轮残留的 oldDir，避免失败回滚时误把陈旧副本当成当前 rootfs 恢复。
+      if (oldDir.exists()) oldDir.deleteRecursively()
+      var preserved = false
+      try {
         if (fsRoot.exists()) {
           if (!fsRoot.renameTo(oldDir)) error("rename rootfs->old failed")
           preserved = true
         }
-        if (!newDir.renameTo(fsRoot)) {
-          // 回滚：恢复旧 rootfs
-          if (preserved && oldDir.exists()) oldDir.renameTo(fsRoot)
-          error("rename new->rootfs failed")
-        }
-        runCatching { oldDir.deleteRecursively() }
-
-        onPhase("重启引擎", null)
-        EngineService.start(context)
-        Logs.logEvent(context, "Engine", "update-apply-ok version=${manifest.version}")
-      }.isSuccess
-      if (!ok) {
-        runCatching {
-          if (newDir.exists()) newDir.deleteRecursively()
-          File(newDir, DONE_MARKER).delete()
-        }
-        Logs.logEvent(context, "Engine", "update-fail")
+        if (!newDir.renameTo(fsRoot)) error("rename new->rootfs failed")
+      } catch (t: Throwable) {
+        // 回滚 rootfs；引擎已在上面 stop，失败后必须重启旧引擎，避免停在「引擎未运行」。
+        if (preserved && oldDir.exists()) oldDir.renameTo(fsRoot)
+        runCatching { EngineService.start(context) }
+        throw t
       }
-      runCatching { archive.delete() }
-    }
+      runCatching { oldDir.deleteRecursively() }
+
+      onPhase("重启引擎", null)
+      EngineService.start(context)
+      Logs.logEvent(context, "Engine", "update-apply-ok version=${manifest.version}")
+    }.onFailure { t ->
+      runCatching {
+        if (newDir.exists()) newDir.deleteRecursively()
+        File(newDir, DONE_MARKER).delete()
+      }
+      Logs.logEvent(context, "Engine", "update-fail", t)
+    }.also { runCatching { archive.delete() } }
   }
 
   /**

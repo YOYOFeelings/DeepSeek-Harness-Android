@@ -474,7 +474,7 @@ class ConversationScreen(
       }
 
       if (file != null) {
-        withContext(Dispatchers.IO) {
+        val applied = withContext(Dispatchers.IO) {
           RuntimeUpdater.apply(context, manifest) { phase, pct ->
             postUi {
               ui.phase.text = phase
@@ -490,13 +490,36 @@ class ConversationScreen(
           }
         }
         updateButton.setLoading(false)
-        ui.phase.text = context.getString(R.string.engine_update_done)
-        ui.bar.isIndeterminate = false
-        ui.bar.progress = 100
-        ui.pct.text = "100%"
         ui.dialog.setCancelable(true)
+        if (applied.isSuccess) {
+          ui.phase.text = context.getString(R.string.engine_update_done)
+          ui.bar.isIndeterminate = false
+          ui.bar.progress = 100
+          ui.pct.text = "100%"
+          Logs.logEvent(context, "Engine", "update-applied ${manifest.version}")
+        } else {
+          val reason = applied.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+            ?: context.getString(R.string.engine_update_fail)
+          val failureText = context.getString(R.string.engine_update_apply_failed, reason)
+          ui.phase.text = failureText
+          ui.bar.isIndeterminate = false
+          ui.pct.text = ""
+          // 失败态留在状态行，直到用户下次操作才刷新，避免被 refreshStatus 立刻覆盖。
+          statusText.text = failureText
+          Logs.logEvent(context, "Engine", "update-applied-fail: $reason")
+          postUi {
+            ui.dialog.dismiss()
+            context.themedDialog(
+              title = context.getString(R.string.engine_update_dialog_title),
+              message = failureText,
+              negativeText = "",
+              positiveText = context.getString(R.string.dh_ok),
+            ).show()
+          }
+          refreshLogs()
+          return@launch
+        }
         postUi { ui.dialog.dismiss() }
-        Logs.logEvent(context, "Engine", "update-applied ${manifest.version}")
         refreshStatus()
       } else {
         updateButton.setLoading(false)
@@ -597,9 +620,12 @@ class ConversationScreen(
     android.os.Handler(android.os.Looper.getMainLooper()).post { block() }
   }
 
-  private fun refreshStatus() {
+  /** @param keepFailure 非空时状态行保留该失败原因，不被「引擎就绪/无 rootfs」覆盖。 */
+  private fun refreshStatus(keepFailure: String? = null) {
     val extracted = EngineRootfs.isExtracted(context)
-    if (extracted) {
+    if (!keepFailure.isNullOrBlank()) {
+      statusText.text = keepFailure
+    } else if (extracted) {
       statusText.text = context.getString(R.string.engine_ready_version, EngineRootfs.engineVersion(context))
     } else {
       statusText.text = context.getString(R.string.engine_no_rootfs)

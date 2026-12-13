@@ -2,6 +2,7 @@ package com.yoyo.dshmobile.shell.ui.screen
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.net.Uri
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.util.TypedValue
@@ -384,10 +385,9 @@ class HomeScreen(
         max = 100
         this.progress = progress.coerceIn(0, 100)
         progressTintList = ColorStateList.valueOf(context.color(valueColorRes))
-        minHeight = dp(6)
       }
       card.addView(bar, LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        ViewGroup.LayoutParams.MATCH_PARENT, dp(6))
         .apply { topMargin = dp(8) })
     }
     capture?.invoke(valueView, bar)
@@ -478,7 +478,10 @@ class HomeScreen(
     card.addView(workspacePathText, lpTop(8))
     // 回填已保存目录（SAF 选中并持久化），无则保持默认路径
     scope.launch {
-      WorkspacePrefs.loadDisplay(context)?.let { workspacePathText.text = it }
+      val uri = WorkspacePrefs.loadUri(context)
+      if (uri != null && hasPersistedWorkspacePermission(uri)) {
+        WorkspacePrefs.loadDisplay(context)?.let { workspacePathText.text = it }
+      }
     }
 
     val bottom = LinearLayout(context).apply {
@@ -502,6 +505,12 @@ class HomeScreen(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
     return card
   }
+
+  /** 复核目标 URI 是否仍持有持久化的读+写权限（SAF 恢复时防伪工作区）。 */
+  private fun hasPersistedWorkspacePermission(uri: String): Boolean = runCatching {
+    val target = Uri.parse(uri)
+    context.contentResolver.persistedUriPermissions.any { it.uri == target && it.isReadPermission && it.isWritePermission }
+  }.getOrDefault(false)
 
   /** 宿主（MainActivity）完成系统目录选择后调用，回填工作区显示名。 */
   fun onDirectoryPicked(display: String?) {

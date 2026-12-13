@@ -15,6 +15,7 @@ import android.view.animation.TranslateAnimation
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -61,17 +62,29 @@ class MainActivity : AppCompatActivity() {
   /** 系统目录选择器（SAF）：选中后持久化目录 URI 并把显示名回填工作区卡。 */
   private val dirPicker =
     registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-      if (uri != null) {
-        runCatching {
-          contentResolver.takePersistableUriPermission(
-            uri,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-          )
-        }
-        val display = uri.lastPathSegment?.let { Uri.decode(it) } ?: uri.toString()
-        lifecycleScope.launch { WorkspacePrefs.save(this@MainActivity, uri.toString(), display) }
-        homeInstance?.onDirectoryPicked(display)
+      if (uri == null) return@registerForActivityResult
+      val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+      val persisted = runCatching {
+        contentResolver.takePersistableUriPermission(uri, flags)
+        contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission && it.isWritePermission }
+      }.getOrDefault(false)
+      if (!persisted) {
+        Toast.makeText(this, R.string.workspace_permission_failed, Toast.LENGTH_LONG).show()
+        return@registerForActivityResult
       }
+      val display = uri.lastPathSegment?.let { Uri.decode(it) } ?: uri.toString()
+      // 换目录时释放旧的持久化授权，避免授权累积触达系统上限（约 128 个）。
+      lifecycleScope.launch {
+        WorkspacePrefs.loadUri(this@MainActivity)?.let { oldUri ->
+          if (oldUri != uri.toString()) {
+            runCatching {
+              contentResolver.releasePersistableUriPermission(Uri.parse(oldUri), flags)
+            }
+          }
+        }
+        WorkspacePrefs.save(this@MainActivity, uri.toString(), display)
+      }
+      homeInstance?.onDirectoryPicked(display)
     }
 
   /** 页面 id 常量。 */

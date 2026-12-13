@@ -126,7 +126,13 @@ object LogFox {
       runCatching {
         val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
         pw.println("versionName=${pkg.versionName}")
-        pw.println("versionCode=${pkg.longVersionCode}")
+        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+          pkg.longVersionCode
+        } else {
+          @Suppress("DEPRECATION")
+          pkg.versionCode.toLong()
+        }
+        pw.println("versionCode=$versionCode")
       }
       pw.println()
 

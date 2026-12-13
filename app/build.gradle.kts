@@ -72,6 +72,7 @@ android {
 }
 
 dependencies {
+  testImplementation("junit:junit:4.13.2")
   implementation(project(":core"))
   implementation(project(":engine"))
   // 原生模块：默认随 build 内置（打包 .so 入 APK）；关闭 enableNative 时由 settings 移出，

@@ -202,13 +202,23 @@
 
 ## 28. 打开会话 WebView 加载不了网页：明文 HTTP 被 system 拦（本轮 New）
 - **坑**：`targetSdk=34`（≥28）默认禁明文流量，而会话页 `WebView` 加载 `http://127.0.0.1:3080` 是纯 HTTP；旧 manifest 无 `usesCleartextTraffic`/`networkSecurityConfig` ⇒ 打开会话必失败（`onReceivedError`，重试无效）。
-- **修复（2026-08-20）**：新增 [`app/src/main/res/xml/network_security_config.xml`](../app/src/main/res/xml/network_security_config.xml)（`<base-config cleartextTrafficPermitted="true"/>`），并在 `<application>` 上 `android:networkSecurityConfig="@xml/network_security_config"`。WebView 仅访问 127.0.0.1（外链已交系统浏览器、镜像为 HTTPS），全量放行安全足够。
-- **注意**：若日后要收紧，把 base-config 改成 targetSdk 34+ 仅对 127.0.0.1/localhost 放行的 `<domain-config>`；不要直接在属性里硬编码视觉值（走网络配置单一入口）。
+- **修复（2026-08-20，2026-12-02 收紧）**：新增 [`app/src/main/res/xml/network_security_config.xml`](../app/src/main/res/xml/network_security_config.xml)，并在 `<application>` 上 `android:networkSecurityConfig="@xml/network_security_config"`。当前配置为 `<domain-config cleartextTrafficPermitted="true">`，**仅对 `127.0.0.1` / `localhost` 放行 HTTP 明文**（`includeSubdomains="false"`，AOSP `ApplicationConfig#getConfigForHostname` 对字面 IP 精确匹配，Web UI `http://127.0.0.1:3080` 正常加载）。外链交系统浏览器、镜像为 HTTPS，其余域名默认禁明文。
+- **注意**：不再使用 `<base-config cleartextTrafficPermitted="true"/>` 全量放行——那会让任意域名都可明文。新增本地明文端点时只往该 domain-config 加 `<domain>`，不要退回 base-config 全量放行；也不要在属性里硬编码视觉值（走网络配置单一入口）。
 
 ## 27. 无法更新：manifest 检查不走镜像（本轮 New）
 - **坑**：`RuntimeUpdater.checkForUpdate` 硬编码直连 `github.com` 的 DEFAULT/FALLBACK manifest，未使用用户所选镜像；`download()` 已用 `mirror.resolve()`，但 **manifest 检查从未走镜像**。国内直连 github 拉 manifest 会 `SocketTimeoutException`/404（`app-events.log` 的 `update-manifest-http=404` / `check-update-fail` → `update-check-null` → 会话页「更新失败」）。即「镜像只生效于下载、不生效于 manifest 检查」。
 - **修复（2026-08-20）**：`RuntimeUpdater.checkForUpdate(context, mirror = <官方>)` 增加默认镜像参数；对每个候选 URL 先 `mirror.resolve(url)` 再请求；下载 URL 拼接改用 `resolvedUrl` 基址 + basename（与既有规则一致）。`ConversationScreen.runUpdate` 把选定 `mirror` 传入 `checkForUpdate(context, mirror)`，与 `download(…, mirror)` 对称。
 - **回归验证（沙箱）**：经 `cdn.akaere.online` 前缀实测 DEFAULT manifest 200（仅 x86_64）、FALLBACK manifest 200（含 `snapshot-arm64.tar.xz` sha `18648745…`），且 `…/v0.10.8/snapshot-arm64.tar.xz`（basename 拼接）HEAD 200 / 75841724 字节——arm64 设备走回退源可正常下载。
+
+## 30. 失败文案被状态刷新覆盖：改了判定没改可见性（PR#5 复评补记）
+- **坑**：`ConversationScreen.runUpdate` 的 `apply()` 失败分支原本先写 `statusText.text = ui.phase.text`（失败原因），紧接着又无条件调 `refreshStatus()`；后者用「引擎就绪·版本 x」或「无 rootfs」直接覆盖，失败原因只在即将 dismiss 的进度弹窗里闪一下，用户正常路径下看不到。PR 正文声称「失败显示原因」，但结果判定对了、结果可见性没生效——测试也只验证了 `apply()` 返回 `Result.failure`，未验证 UI 上文案是否留得住。
+- **修复（2026-12-02，PR#5）**：失败分支改成 `statusText.text = failureText` 后立刻 `return@launch`，不再走 `refreshStatus()`；弹窗先 `dismiss()` 再弹带「确定」的确认框，由用户手动关闭，失败文案常驻状态行。`refreshStatus(keepFailure: String? = null)` 保留参数作为兜底（当前 5 处内部调用均未传参，失败路径靠早退保证，不要误删该分支）。
+- **规则**：凡是「失败要让用户在正常路径下看见」的需求，必须在**写入文案之后一路追到下一次状态刷新**，确认中间没有无条件覆盖；判定类改动（返回 Result / 抛异常）要同时验证可见性（状态行/弹窗是否真显示）。写测试时把「用户看得见」也作为一个断言点，别只测返回值。
+
+## 31. `toIntOrNull() ?: 0` 静默归零：版本比较测试假绿（PR#5 复评补记）
+- **坑**：`UpdateManager.isNewer` 旧实现把版本段 `it.toIntOrNull() ?: 0` 当 0，非法段被吞掉。原测试「应该拒绝空远程版本与非数字段」只断言了 `v1.x.0` → `[1,0,0]` 恰好小于 `[1,2,0]` 而「通过」，纯属巧合；换成 `1.9.x` 这类位次就误判为「有更新」，测试给人虚假信心——用例名叫「拒绝」，实际没拒绝。
+- **修复（2026-12-02，PR#5）**：拆出 `parseVersion(value): List<Int>?`，任一段 `toIntOrNull()` 为 null 即整段判非法返回 null；`isNewer` 对 remote/current 解析失败一律返回 false。补 `1.9.x`、`v1.x.0` 真实断言，用例名与断言对齐，解析策略（v 前缀、预发布后缀、缺失段补零、非数字段非法）写进 KDoc。
+- **规则**：版本号/配置数值解析里，**禁止用 `?: 0` 兜底非法输入**——要么显式拒绝并返回 null/false，要么在注释与用例中明写「非法即 0」的语义并按此断言。测试必须覆盖非法段出现在**不同位次**（首/中/尾）的输入，且用例名与断言方向一致；命名写「拒绝」就必须 `assertFalse`，不能靠一个「刚好小于」的例子蒙混过关。
 
 ## 29. shell-termux 报 “bash is not executable”：应用私有目录自愈 exec 位（本轮 New）
 - **坑**：`shell-termux` 插件指向 `…/files/usr/bin/bash`，在部分 Android 设备上该 bash 缺可执行位，报 `BashError: .../usr/bin/bash is not executable; run 'pkg install bash' ... or fix bashPath/prefix`。

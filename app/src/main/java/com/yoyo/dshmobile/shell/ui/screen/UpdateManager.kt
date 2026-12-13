@@ -3,6 +3,7 @@ package com.yoyo.dshmobile.shell.ui.screen
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.core.content.FileProvider
 import com.yoyo.dshmobile.engine.DownloadSource
 import kotlinx.coroutines.Dispatchers
@@ -107,14 +108,18 @@ object UpdateManager {
     }
   }
 
-  /** 远程版本是否比当前版本更新（忽略 `v` 前缀与 `-beta` 后缀比较主版本号）。 */
+  /**
+   * 远程版本是否比当前版本更新。解析策略：
+   * - 去掉前导 `v` 与 `-beta` / `-rc1` 等预发布后缀，只比较数字部分；
+   *   故 `1.2.0-rc1` 与 `1.2.0` 视为同一版本（判为不更新），与 beta 处理一致。
+   * - 缺失的版本段按 0 处理（`1.2` == `1.2.0`）。
+   * - 任一段不是数字（如 `1.9.x`）视为非法版本，直接返回 false，
+   *   避免把垃圾版本号误判为「有更新」而弹出下载。
+   */
   fun isNewer(remote: String?, current: String): Boolean {
     if (remote.isNullOrBlank()) return false
-    val norm = { s: String ->
-      s.trim().removePrefix("v").substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
-    }
-    val r = norm(remote)
-    val c = norm(current)
+    val r = parseVersion(remote) ?: return false
+    val c = parseVersion(current) ?: return false
     val max = maxOf(r.size, c.size)
     for (i in 0 until max) {
       val a = if (i < r.size) r[i] else 0
@@ -122,6 +127,14 @@ object UpdateManager {
       if (a != b) return a > b
     }
     return false
+  }
+
+  /** 解析版本号为数字段；含非数字段（如 x）返回 null 表示非法。 */
+  private fun parseVersion(value: String): List<Int>? {
+    val parts = value.trim().removePrefix("v").substringBefore("-").split(".")
+    val result = mutableListOf<Int>()
+    for (part in parts) result += part.toIntOrNull() ?: return null
+    return result
   }
 
   /** 在 IO 线程下载 APK 到 cacheDir/apk/，经统一下载源（含所选镜像）；失败返回 null。 */
@@ -152,7 +165,13 @@ object UpdateManager {
 
   /** 当前构建号（versionCode；失败返回空串）。 */
   fun currentBuild(context: Context): String = try {
-    context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toString()
+    val info = context.packageManager.getPackageInfo(context.packageName, 0)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      info.longVersionCode.toString()
+    } else {
+      @Suppress("DEPRECATION")
+      info.versionCode.toString()
+    }
   } catch (_: Throwable) {
     ""
   }

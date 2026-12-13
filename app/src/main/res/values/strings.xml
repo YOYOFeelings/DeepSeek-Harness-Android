@@ -40,6 +40,7 @@
   <!-- 工作区卡片 -->
   <string name="workspace_title">工作区</string>
   <string name="workspace_path">/data/data/com.yoyo.dshmobile.shell</string>
+  <string name="workspace_permission_failed">目录权限未保存，请重新选择</string>
   <string name="switch_dir">切换目录</string>
 
   <!-- 复制按钮文案（日志页/终端均用） -->
@@ -69,6 +70,7 @@
   <string name="engine_check_update">检查并更新引擎</string>
   <string name="engine_update_none">已是最新</string>
   <string name="engine_update_fail">检查更新失败</string>
+  <string name="engine_update_apply_failed">更新失败：%1$s</string>
   <string name="engine_update_downloading">正在下载…</string>
   <string name="engine_progress">正在下载 %1$s / %2$s</string>
   <string name="engine_logs_title">引擎日志</string>
