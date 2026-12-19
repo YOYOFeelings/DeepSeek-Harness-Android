@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.yoyo.dshmobile.engine.EngineProcess
+import com.yoyo.dshmobile.engine.EngineRootfs
 import com.yoyo.dshmobile.shell.R
 import com.yoyo.dshmobile.shell.log.Logs
 import com.yoyo.dshmobile.shell.ui.color
@@ -70,14 +71,34 @@ class SessionActivity : AppCompatActivity() {
       text = getString(R.string.session_load_failed)
       setOnClickListener {
         visibility = View.GONE
-        webView.reload()
+        loadSession()
       }
     }
     root.addView(retryView, LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
     setContentView(root)
-    webView.loadUrl("http://${EngineProcess.ENGINE_HOST}:${EngineProcess.ENGINE_PORT}")
+    loadSession()
+  }
+
+  /**
+   * 按引擎版本加载：0.2.x 需要 token，后台等启动日志解析出 token 后带 token 加载，超时显示重试；
+   * 0.1.x stdout 不输出 token，直接加载裸地址，不再白等 token。
+   */
+  private fun loadSession() {
+    Thread {
+      val isDsh02x = EngineProcess.isInstalledDsh02x(EngineRootfs.rootfsDir(this))
+      val token = if (isDsh02x) EngineProcess.awaitLaunchToken() else null
+      val url = EngineProcess.sessionUrl(isDsh02x, token)
+      runOnUiThread {
+        if (url != null) {
+          webView.loadUrl(url)
+        } else {
+          Logs.logEvent(this, "Engine", "session-token-missing")
+          retryView.visibility = View.VISIBLE
+        }
+      }
+    }.apply { isDaemon = true; start() }
   }
 
   @Deprecated("Deprecated in Java")

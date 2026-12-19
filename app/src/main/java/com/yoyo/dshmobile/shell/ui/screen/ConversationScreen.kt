@@ -426,7 +426,7 @@ class ConversationScreen(
     for (m in mirrors) {
       val latTv = rows[m.id] ?: continue
       scope.launch {
-        val ms = EngineMirrors.speedTest(RuntimeUpdater.DEFAULT_MANIFEST_URL, m, 4000)
+        val ms = EngineMirrors.speedTest(RuntimeUpdater.MANIFEST_FALLBACK_URL, m, 4000)
         postUi {
           latTv.text = if (ms != null) "${ms} ms"
             else context.getString(R.string.engine_mirror_fail)

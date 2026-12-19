@@ -1,0 +1,22 @@
+--- dsh-app-boot-index.orig.js	2026-11-29 15:46:50.948447269 +0800
++++ dsh-app-boot-index.patched.js	2026-11-29 15:46:50.947447278 +0800
+@@ -2568,7 +2568,18 @@
+ 	}
+ };
+ function internalModules() {
+-	const addon = createRequire(import.meta.url)("node-addon-require-builtin");
++	// Android/bionic rootfs: native addon is glibc-linked and cannot load.
++	// engine launcher always passes --expose-internals, so prefer createRequire internals.
++	let internalRequire;
++	try {
++		internalRequire = (specifier) => createRequire(import.meta.url)(specifier);
++		internalRequire("internal/modules/esm/loader");
++	} catch {
++		internalRequire = null;
++	}
++	const addon = internalRequire
++		? { requireBuiltin: internalRequire }
++		: createRequire(import.meta.url)("node-addon-require-builtin");
+ 	const esmModule = addon.requireBuiltin("internal/modules/esm/loader");
+ 	const cjsModule = addon.requireBuiltin("internal/modules/cjs/loader");
+ 	const cjsHelpers = addon.requireBuiltin("internal/modules/helpers");

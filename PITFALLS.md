@@ -111,8 +111,8 @@
 
 ## 19. 引擎可观察性 + 下载源（本次 New）
 - 骨架阶段 `:engine` 的 `assets/rootfs/` 只有 `.gitkeep`（无真实 rootfs），`RuntimeUpdater.MANIFEST_URL` 曾是占位 `example.com` → 必然 404（`update-manifest-http=404`），引擎起不来，属预期缺资产。
-- **已接入真实下载源（2026-08-20）**：`RuntimeUpdater` 改为拉取 GitHub Release 的 `MANIFEST.txt`（**每行文本**：`sha256  path  size`，path 可带子目录），按设备 ABI（`abiName()`）匹配 `snapshot-{arm64|x86_64}.tar.xz`；下载 URL = 清单 URL `substringBeforeLast('/') + "/" + path`。
-  - 主源 `YOYOFeelings/DeepSeek-Harness-Android` latest 仅含 **x86_64**；arm64 设备匹配不到自动落**回退源** `kelai141/dsh-mobile-apk`（双 ABI 全量）。目标设备多为 arm64，通常走回退源。
+- **已接入真实下载源（2026-08-20；2026-12-13 修正主源）**：`RuntimeUpdater` 拉取 Release 的 `MANIFEST.txt`（**每行文本**：`sha256  path  size`，path 可带子目录），按设备 ABI（`abiName()`）匹配 `snapshot-{arm64|x86_64}.tar.xz`；下载 URL = 清单 URL `substringBeforeLast('/') + "/" + path`。
+  - 主源原为 GitHub latest（v1.0 无资产，302→404 静默落回退源）；2026-12-13 起改为 CNB 固定 tag `v0.12.2-dsh-0.2.2-rc.5`（`curl -L` 200、双架构新 sha256）。回退源仍为 `kelai141/dsh-mobile-apk`（老 0.1.x）。
   - **下载 URL 用 basename 拼接（2026-08-20 踩坑）**：manifest 命中行的 path 可能带子目录前缀（如 `snapshot/snapshot-arm64.tar.xz`），但快照文件实际位于 release 根目录。**必须**取 `path.substringAfterLast('/')`（`snapshot-arm64.tar.xz`）再 `清单基址 + "/" + basename`；直接拼完整 path 会 404（实测 `.../v0.10.8/snapshot/snapshot-arm64.tar.xz` → 404，`.../v0.10.8/snapshot-arm64.tar.xz` → 200/75MB）。
   - 真实源无 JSON `version`；`Manifest.version` 置空串 + `ConversationScreen` 的 `current.isNotEmpty()` 门禁 → **干净安装（无 rootfs）始终尝试下载**。
 - `ConversationScreen` 已内嵌：引擎日志区（轮询读 `app-events.log` 尾部，含下载进度/失败原因/引擎 proc 输出）+ 下载横向进度条（字节→百分比）。**日志流向**：更新/引擎/异常统一走 `Logs.logEvent → app-events.log`，读 `Logs.tail(...)` 展示。
@@ -226,3 +226,18 @@
 - **修复（本轮）**：`EngineProcess.start` 在 spawn 前统一补设 exec 位处，新增对 `filesDir/usr` 这层独立 shell 树的幂等自愈——`ensureExecutable(File(context.filesDir,"usr"))`（内部为 `usr/bin/*` 补 `setExecutable` + stamp `security.android.exec`），目录不存在则静默跳过；成功则打 `shell-usr-selfheal exec-perm set` 日志。与引擎 `filesDir/rootfs/usr` 是**两条不同路径**，故需分别处理。
 - **注意**：`RuntimePermissions.ensureExecutable(usrDir)` 只扫传入 `usrDir/bin` 与关键 `usr/lib`；shell bash 不在引擎 rootfs 下，**不能被现有引擎路径覆盖**，必须显式对该树再调一次。
 - **仍可能需设备端兜底**：若 bash 属于独立安装的 Termux（非 App 打包），本 App 自愈不影响它；此时在 Termux 里 `pkg install bash` 或 `chmod +x …/usr/bin/bash` 依旧有效。
+
+
+## 30. DSH 0.2.2-rc.5 升级：glibc addon 在 bionic 下必崩（本轮）
+- **坑 1：版本目标**：registry `latest = 0.2.2-rc.5`（`engines.node >=24.9.0`），基线 rootfs 已是 Node v24.18.0，满足声明；若降到 Node 22 既不满足 engines 又需源码重编 bionic Node，无收益，故保持 Node 24.18.0。
+- **坑 2（硬阻塞）**：0.2.2-rc.5 的 `@deepseek-ai/dsh-app-boot` 无条件 `require("node-addon-require-builtin")`；npm 平台包 `node-addon-require-builtin-linux-{x64,arm64}-gnu` 链接 glibc（`NEEDED libc.so.6`），Android bionic node 必加载失败，启动即 `host preparation failed`。
+- **修复**：快照内对 `dsh-app-boot/lib/index.js` 打确定性补丁——`internalModules()` 优先用 `--expose-internals` 提供的 `createRequire("internal/modules/*")`，native addon 仅作兜底；裁剪 glibc/musl 平台包与跨平台预编译，保留 bionic 版 `node-pty`/`koffi`。
+- **防呆**：快照放 `.bionic-compat` 标记，`EngineProcess.verifyCriticalFiles` 与 `RuntimeUpdater.extractTarXz` 对 DSH 0.2.x 断言该标记存在，缺则启动/解压失败走既有回滚。
+- **回归验证（沙箱）**：隐藏 glibc addon 后 `node --expose-internals .../bin.js web --port 3129 --no-open` 输出 URL 且本机 HTTP 可达（401）；双架构最终快照 glibc 依赖扫描均为 0。
+- **发布**：`MANIFEST.txt` 双架构 sha256/size 三元组 + `docs/engine-release/0.2.2-rc.5/`（补丁、前后文件、环境记录）。真机项（Android 15+ linker 回退、FUSE exec 属性、WebView 3080）标静态推断。
+
+## 28. DSH 0.2.x token 鉴权与探活（2026-12-13 New）
+- **坑**：0.2.x `dsh web` 无 `?token=` 访问一律 401；旧 `probe()` 仅 TCP 连通即 true，页面却 401 白屏。
+- **修复**：`EngineProcess.buildArgs` 加 `--no-open`；输出线程从 `dsh web:` 行解析 token 到 `launchToken`；`SessionActivity` 带 token 加载；`probe()` 用带 `?token=` 的 HTTP GET（token 为空退回裸 `/` 兼容 0.1.x）判非 401 才判活，避免无 token 的 401 把 healthy 引擎误判为死。
+- **回归（2026-12-13）**：首版 `probe()` GET 未带 token 却判 `!= 401`，0.2.x 无 token 必返 401 → 探活恒 false，`doStart` 判启动失败、看门狗累计 3 次停机；改为 GET 带 `launchToken`（实测 303）修复，并补 `probeUrl()` 单测。
+- **回归（2026-12-13，0.1.x 兼容）**：token 曾被当成所有引擎的硬前置——`loadSession()` 仅 `token` 非空才 `loadUrl`。0.1.x stdout 不输出 token，10s 超时后只显示重试，页面永不加载，打破 PR 声明的 0.1.x 兼容。修复：先按已装 dsh `package.json` 的 version 判引擎（`EngineProcess.isInstalledDsh02x`），0.2.x 才等 token 并带 `?token=` 加载，0.1.x 直接裸地址加载（`EngineProcess.sessionUrl`）。判据不可解析时保守按 0.2.x，避免误判成 0.1.x 导致 401。补 `sessionUrl`/`isInstalledDsh02x` 单测。

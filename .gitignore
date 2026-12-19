@@ -53,3 +53,10 @@ tmp/
 temp/
 *.tmp
 *.temp
+# Engine snapshot binaries (published via Releases)
+release-assets/*.tar.xz
+release-assets/base-*/
+release-assets/build-*/
+release-assets/npm-stage*/
+release-assets/*.tgz
+release-assets/

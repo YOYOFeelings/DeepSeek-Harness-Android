@@ -23,9 +23,10 @@ data class Manifest(val version: String, val url: String, val sha256: String)
 
 object RuntimeUpdater {
 
-  // manifest 服务地址（GitHub Release 的 MANIFEST.txt，每行文本：sha256  path  size）。
-  // 官方源仅含 x86_64；arm64 设备匹配不到时自动落到回退源（双 ABI 全量）。
-  const val DEFAULT_MANIFEST_URL = "https://github.com/YOYOFeelings/DeepSeek-Harness-Android/releases/latest/download/MANIFEST.txt"
+  // manifest 服务地址（每行文本：sha256  path  size）。
+  // 0.2.2-rc.5 双架构快照只在 CNB Release；GitHub latest 仍是 v1.0（无资产），
+  // 因此主源固定指向 CNB 该 tag，避免 `curl -L` 302→404 后静默落到老 0.1.x fallback。
+  const val DEFAULT_MANIFEST_URL = "https://cnb.cool/YOYOFeelings/DeepSeek-Harness-Android/-/releases/download/v0.12.2-dsh-0.2.2-rc.5/MANIFEST.txt"
   const val MANIFEST_FALLBACK_URL = "https://github.com/kelai141/dsh-mobile-apk/releases/download/v0.10.8/MANIFEST.txt"
 
   private const val DOWNLOAD_NAME = "rootfs-new.tar.xz"
@@ -65,7 +66,7 @@ object RuntimeUpdater {
   ): Manifest? {
     val candidates = listOf(DEFAULT_MANIFEST_URL, MANIFEST_FALLBACK_URL)
     for (manifestUrl in candidates) {
-      // 与 download 一致：manifest 拉取也走所选镜像，规避 github 被墙时直连超时/404
+      // manifest 与下载同走所选镜像；主源已是 CNB 直链，非 GitHub 域不会被镜像前缀改写。
       val resolvedUrl = mirror.resolve(manifestUrl)
       val body = runCatching {
         val conn = URL(resolvedUrl).openConnection() as HttpURLConnection
@@ -274,6 +275,12 @@ object RuntimeUpdater {
       if (!node.exists() || node.length() == 0L) error("extract-assert: usr/bin/node missing")
       if (!binJs.exists() || binJs.length() == 0L) error("extract-assert: dsh bin.js missing")
       if (preload == null || preload.length() == 0L) error("extract-assert: termux-exec preload missing")
+      // 0.2.x 快照必须含 bionic 兼容标记：internalModules() 已补丁且 glibc addon 已裁剪。
+      val pkgJson = File(destDir, "usr/lib/node_modules/@deepseek-ai/dsh/package.json")
+      if (EngineProcess.isDsh02x(pkgJson)) {
+        val marker = File(destDir, "usr/lib/node_modules/@deepseek-ai/dsh/.bionic-compat")
+        if (!marker.isFile || marker.length() == 0L) error("extract-assert: bionic-compat marker missing for DSH 0.2.x")
+      }
     } finally {
       runCatching { raw.close() }
     }

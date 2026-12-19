@@ -46,7 +46,7 @@
 - 回复语言：**中文**。
 - 临时文件放 `/tmp` 分类目录，不留项目内。
 - 新文件/资源需登记进 `/workspace/INDEX.md`。
-- **引擎运行时（rootfs）更新源偏好**：沿用旧项目 `dsh-mobile-apk`，GitHub Release `MANIFEST.txt`（行格式），主源 `YOYOFeelings/DeepSeek-Harness-Android`（仅 x86_64）+ 回退源 `kelai141/dsh-mobile-apk`（双 ABI），按设备 ABI 自动匹配（见 PITFALLS §19）。
+- **引擎运行时（rootfs）更新源偏好**：沿用旧项目 `dsh-mobile-apk`，GitHub Release `MANIFEST.txt`（行格式），主源 `YOYOFeelings/DeepSeek-Harness-Android` CNB 固定 tag v0.12.2-dsh-0.2.2-rc.5（双架构）+ 回退源 `kelai141/dsh-mobile-apk`（双 ABI），按设备 ABI 自动匹配（见 PITFALLS §19）。
 
 ## 8. 代理/镜像（本次约定）
 - **代理只有开发者（yoyo）能添加**：镜像表仅代码内置（`EngineMirrors.BUILTIN_MIRRORS` 25 项），**无用户自定义源入口**，终端用户只能「选择」不能「添加」。

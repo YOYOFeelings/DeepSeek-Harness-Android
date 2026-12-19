@@ -22,7 +22,7 @@
 - **混合 UI 架构**：Jetpack Compose + 原生 View 混合实现，白色简洁统一主题
 - **多模块设计**：`:app`（UI 壳）、`:core`（共享逻辑）、`:engine`（引擎运行时）、`:native`（可选 NDK）
 - **保活机制**：前台服务（"dsh 引擎运行中"）+ 5 秒看门狗（引擎崩溃自动重启）
-- **在线更新**：manifest 驱动的快照热替换，支持多镜像源并发测速
+- **在线更新**：manifest 驱动的快照热替换（当前运行时快照 DSH `0.2.2-rc.5` / Node `v24.18.0`），支持多镜像源并发测速
 - **SAF 桥**：`pickDirectory` 把所选目录映射为真实路径（`/storage/emulated/0/…`）
 - **引导页系统**：首次启动引导页，支持 Shizuku/Root 权限检测
 - **插件管理**：内置插件 + 已安装插件统一管理
@@ -310,7 +310,7 @@ cp snapshot.tar.xz engine/src/main/assets/rootfs/snapshot.tar.xz
 
 ## 在线更新协议
 
-1. **清单拉取**：从 GitHub Releases 拉取 `MANIFEST.txt`
+1. **清单拉取**：从 CNB Release 固定 tag 拉取 `MANIFEST.txt`（GitHub latest 无资产时不再静默回退）
 2. **ABI 匹配**：按设备架构匹配对应的快照文件
 3. **多镜像源**：内置多镜像源 + 自动测速
 4. **下载校验**：SHA-256 校验 + 解压到 staging 目录
